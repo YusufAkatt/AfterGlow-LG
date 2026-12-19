@@ -1,0 +1,21 @@
+# Hassas / kisisel veriler asla depoya girmez
+*cookie*.txt
+cookies.txt
+hub/cookies.txt
+hub/data.json
+hub/data.json.tmp
+*.jks
+*.keystore
+*.env
+.env*
+afterglow-lg.xml
+
+# Derleme ve gecici dosyalar
+__pycache__/
+*.pyc
+.gradle/
+build/
+phoneapp/build.log
+phoneapp/*.png
+phoneapp/AfterGlow-Kumanda.apk
+afterglow-lg-loader.zip

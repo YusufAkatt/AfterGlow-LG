@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AfterGlow</title>
+<style>
+html,body{margin:0;width:1280px;height:720px;overflow:hidden;background:#14101f;color:#fff;font-family:Arial,Helvetica,sans-serif}
+#logo{position:absolute;left:0;right:0;top:150px;text-align:center;font-size:72px;font-weight:bold;color:#ffb35c}
+#msg{position:absolute;left:0;right:0;top:260px;text-align:center;font-size:28px;color:#cfc8e6}
+#ip{position:absolute;left:390px;width:500px;top:330px;height:70px;line-height:70px;text-align:center;font-size:44px;background:#221b33;border:3px solid #ffb35c;display:none}
+#help{position:absolute;left:0;right:0;top:430px;text-align:center;font-size:22px;color:#8f86aa;line-height:36px;display:none}
+</style>
+</head>
+<body>
+<div id="logo">AfterGlow</div>
+<div id="msg">PC aranıyor…</div>
+<div id="ip"></div>
+<div id="help">Rakam tuşlarıyla PC adresini yaz · Kırmızı: nokta · ◀ sil · OK bağlan<br>Mavi: otomatik bul · Adres PC'deki AfterGlow Hub penceresinde yazıyor</div>
+<script>
+// Kucuk acilis uygulamasi: PC'deki AfterGlow Hub'i bulur ve TV arayuzunu oradan acar.
+// Boylece arayuz guncellemeleri icin LG paketini yeniden yapmaya gerek kalmaz.
+var PORT = 8787, ip = '', mode = 'search', scanning = false;
+var $ = function (id) { return document.getElementById(id); };
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+function ping(host, ms, cb) {
+  var r = new XMLHttpRequest(), done = false;
+  var fin = function (ok) { if (done) return; done = true; try { r.abort(); } catch (e) {} cb(ok); };
+  try {
+    r.open('GET', 'http://' + host + ':' + PORT + '/api/ping', true);
+    r.onreadystatechange = function () {
+      if (r.readyState === 4) fin(r.status === 200 && r.responseText.indexOf('afterglow-hub') >= 0);
+    };
+    r.send();
+  } catch (e) { fin(false); }
+  setTimeout(function () { fin(false); }, ms);
+}
+function go(host) {
+  store('hub', host);
+  $('msg').innerHTML = 'Bağlanıldı: ' + host;
+  location.href = 'http://' + host + ':' + PORT + '/tv';
+}
+function edit(text) {
+  mode = 'edit';
+  $('msg').innerHTML = text || 'PC adresini gir';
+  $('ip').style.display = 'block';
+  $('help').style.display = 'block';
+  if (!ip) ip = (store('hub') || '192.168.1.').replace(/\d+$/, '');
+  draw();
+}
+function draw() { $('ip').innerHTML = ip + '<span style="color:#ffb35c">_</span>'; }
+function scan() {
+  if (scanning) return;
+  scanning = true;
+  mode = 'search';
+  $('ip').style.display = 'none';
+  $('help').style.display = 'none';
+  var saved = store('hub') || '', pre = [], seen = {};
+  if (saved) pre.push(saved.replace(/\d+$/, ''));
+  pre.push('192.168.1.', '192.168.0.', '192.168.2.', '192.168.43.', '10.0.0.');
+  var hosts = [];
+  for (var p = 0; p < pre.length; p++) {
+    if (seen[pre[p]]) continue;
+    seen[pre[p]] = 1;
+    for (var i = 2; i < 255; i++) hosts.push(pre[p] + i);
+  }
+  var idx = 0, active = 0, found = false;
+  function next() {
+    while (!found && active < 24 && idx < hosts.length) {
+      (function (h) {
+        active++;
+        ping(h, 1500, function (ok) {
+          active--;
+          if (found) return;
+          if (ok) { found = true; go(h); return; }
+          if (idx >= hosts.length && active === 0) { scanning = false; edit('PC bulunamadı. Hub açık mı? Adresi elle gir.'); return; }
+          next();
+        });
+      })(hosts[idx++]);
+    }
+    if (!found) $('msg').innerHTML = 'Ağda PC aranıyor… ' + Math.round(100 * idx / hosts.length) + '%';
+  }
+  next();
+}
+document.addEventListener('keydown', function (e) {
+  var k = e.keyCode;
+  if (k === 461 || k === 8) {
+    e.preventDefault();
+    if (mode === 'edit' && k === 8) { ip = ip.slice(0, -1); draw(); return; }
+    if (window.NetCastBack) window.NetCastBack(); else if (window.NetCastExit) window.NetCastExit();
+    return;
+  }
+  if (k === 406) { e.preventDefault(); scan(); return; }
+  if (mode !== 'edit') { if (k === 13) { e.preventDefault(); edit(); } return; }
+  if (k >= 48 && k <= 57) ip += String(k - 48);
+  else if (k >= 96 && k <= 105) ip += String(k - 96);
+  else if (k === 403 || k === 190 || k === 110) ip += '.';
+  else if (k === 37) ip = ip.slice(0, -1);
+  else if (k === 13) {
+    var h = ip;
+    $('msg').innerHTML = 'Bağlanılıyor: ' + h;
+    ping(h, 3000, function (ok) { if (ok) go(h); else edit('Bağlanamadı: ' + h + ' (Hub açık mı?)'); });
+  } else return;
+  e.preventDefault();
+  draw();
+}, false);
+
+var saved = store('hub');
+if (saved) {
+  $('msg').innerHTML = 'PC\'ye bağlanılıyor: ' + saved;
+  ping(saved, 3000, function (ok) { if (ok) go(saved); else scan(); });
+} else scan();
+</script>
+</body>
+</html>

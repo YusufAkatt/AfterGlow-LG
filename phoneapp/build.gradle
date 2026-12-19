@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.yusuf.afterglow.remote'
+    compileSdk 34
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.yusuf.afterglow.remote'
+        minSdk 24
+        targetSdk 34
+        versionCode 3
+        versionName '1.2'
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getProperty('user.home') + '/.android/afterglow-lg.jks')
+            storePassword System.getenv('AG_SIGN')
+            keyAlias 'remote'
+            keyPassword System.getenv('AG_SIGN')
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
+}
+
+dependencies { implementation 'androidx.browser:browser:1.4.0' }
+layout.buildDirectory.set(file(System.getProperty('java.io.tmpdir') + '/afterglow-remote-build-v2'))

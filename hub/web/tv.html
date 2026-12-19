@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AfterGlow</title>
+<style>
+html,body{margin:0;padding:0;width:1280px;height:720px;overflow:hidden;background:#100c1a;color:#fff;font-family:Arial,Helvetica,sans-serif}
+#home{position:absolute;left:0;top:0;width:1280px;height:720px;background:#14101f}
+#logo{position:absolute;left:70px;top:44px;font-size:44px;font-weight:bold;color:#ffb35c}
+#hint{position:absolute;left:72px;top:104px;font-size:22px;color:#b9b1d0}
+#status{position:absolute;right:70px;top:56px;font-size:20px;color:#8f86aa}
+#list{position:absolute;left:70px;top:160px;width:1140px;height:520px;overflow:hidden}
+.row{height:96px;margin-bottom:12px;background:#221b33;border:3px solid #221b33;position:relative}
+.row.on{border-color:#ffb35c;background:#2e2545}
+.row img{position:absolute;left:0;top:0;width:170px;height:96px;background:#000}
+.row .t{position:absolute;left:190px;top:14px;right:20px;font-size:26px;white-space:nowrap;overflow:hidden}
+.row .m{position:absolute;left:190px;top:56px;right:20px;font-size:19px;color:#a79fc0}
+.row .bar{position:absolute;left:0;bottom:0;height:5px;background:#ffb35c}
+#empty{font-size:26px;color:#a79fc0;padding:30px 0}
+#player{position:absolute;left:0;top:0;width:1280px;height:720px;background:#000;display:none}
+#v{position:absolute;left:0;top:0;width:1280px;height:720px;background:#000}
+#sub{position:absolute;left:80px;right:80px;bottom:56px;text-align:center;font-size:40px;line-height:50px;color:#fff;text-shadow:0 0 4px #000,2px 2px 3px #000,-2px -2px 3px #000;font-weight:bold}
+#osd{position:absolute;left:0;right:0;bottom:0;height:150px;background:#000;background:rgba(0,0,0,.7);display:none}
+#ot{position:absolute;left:60px;top:22px;right:60px;font-size:28px;white-space:nowrap;overflow:hidden}
+#ob{position:absolute;left:60px;right:60px;top:78px;height:8px;background:#444}
+#obf{position:absolute;left:0;top:0;height:8px;background:#ffb35c;width:0}
+#otime{position:absolute;left:60px;top:100px;font-size:22px;color:#ccc}
+#okeys{position:absolute;right:60px;top:100px;font-size:20px;color:#aaa}
+#msg{position:absolute;left:0;right:0;top:300px;text-align:center;font-size:34px;color:#fff;text-shadow:0 0 6px #000;display:none}
+#icon{position:absolute;left:600px;top:300px;width:80px;height:80px;font-size:64px;text-align:center;display:none;text-shadow:0 0 8px #000}
+</style>
+</head>
+<body>
+<div id="home">
+  <div id="logo">AfterGlow</div>
+  <div id="hint">Telefondan aç: <span id="addr"></span></div>
+  <div id="status">bağlanıyor…</div>
+  <div id="list"></div>
+</div>
+<div id="player">
+  <video id="v"></video>
+  <div id="sub"></div>
+  <div id="icon"></div>
+  <div id="msg"></div>
+  <div id="osd"><div id="ot"></div><div id="ob"><div id="obf"></div></div><div id="otime"></div>
+  <div id="okeys">OK duraklat · ◀▶ 10 sn · ▲▼ 1 dk · Yeşil altyazı · Geri çık</div></div>
+</div>
+<script>
+// ES5: eski LG NetCast (WebKit 537) icin.
+var $ = function (id) { return document.getElementById(id); };
+var v = $('v');
+var view = 'home', seq = 0, sid = 0, loadedSid = 0, items = [], sel = 0, st = {}, cues = [], cueOff = 0;
+var subsOn = true, osdTimer = 0, firstPlay = false, waitTimer = 0, lastErr = '';
+var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, BACK2: 8, PLAY: 415, PAUSE: 19, STOP: 413,
+  FF: 417, RW: 412, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406 };
+
+function xhr(method, url, body, cb) {
+  var r = new XMLHttpRequest(), done = false, tm = 0;
+  if (method === 'GET') url += (url.indexOf('?') < 0 ? '?' : '&') + '_=' + (new Date()).getTime();
+  function fin(status, d) {
+    if (done) return;
+    done = true; clearTimeout(tm);
+    if (cb) cb(status, d);
+  }
+  r.open(method, url, true);
+  tm = setTimeout(function () { try { r.abort(); } catch (e) {} fin(0, null); }, 8000);
+  r.onreadystatechange = function () {
+    if (r.readyState !== 4) return;
+    var d = null;
+    try { d = JSON.parse(r.responseText); } catch (e) {}
+    fin(r.status, d);
+  };
+  if (body) { r.setRequestHeader('Content-Type', 'application/json'); r.send(JSON.stringify(body)); }
+  else r.send();
+}
+function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function fmt(t) {
+  t = Math.max(0, Math.floor(t || 0));
+  var h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+  return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (s < 10 ? '0' : '') + s;
+}
+
+// ------------------------------------------------------------ ana ekran
+function drawList() {
+  var l = $('list');
+  if (!items.length) { l.innerHTML = '<div id="empty">Henüz bir şey izlenmedi. Telefondan bir YouTube linki paylaş.</div>'; return; }
+  var start = Math.max(0, Math.min(sel - 2, items.length - 5)), h = '';
+  for (var i = start; i < Math.min(items.length, start + 5); i++) {
+    var it = items[i], pct = it.duration ? Math.min(100, Math.round(100 * (it.pos || 0) / it.duration)) : 0;
+    h += '<div class="row' + (i === sel ? ' on' : '') + '"><img src="' + esc(it.thumb) + '">' +
+      '<div class="t">' + esc(it.title) + '</div><div class="m">' +
+      (it.pos > 30 ? 'Kaldığın yer ' + fmt(it.pos) + ' / ' : '') + (it.duration ? fmt(it.duration) : '') + '</div>' +
+      (pct ? '<div class="bar" style="width:' + pct + '%"></div>' : '') + '</div>';
+  }
+  l.innerHTML = h;
+}
+function loadHistory() {
+  xhr('GET', '/api/history', null, function (s, d) { if (d) { items = d; if (sel >= items.length) sel = 0; drawList(); } });
+}
+function showHome() {
+  clearTimeout(retryTimer);
+  clearTimeout(seekTimer); seekTarget = null;
+  view = 'home';
+  try { v.pause(); } catch (e) {}
+  v.removeAttribute('src');
+  try { v.load(); } catch (e) {}
+  loadedSid = 0;
+  $('player').style.display = 'none';
+  $('home').style.display = 'block';
+  loadHistory();
+}
+
+// ------------------------------------------------------------ oynatici
+function msg(t) { var m = $('msg'); m.innerHTML = esc(t); m.style.display = t ? 'block' : 'none'; }
+function flash(ch) {
+  var i = $('icon'); i.innerHTML = ch; i.style.display = 'block';
+  clearTimeout(i.t); i.t = setTimeout(function () { i.style.display = 'none'; }, 700);
+}
+function osd(show) {
+  var o = $('osd');
+  o.style.display = 'block';
+  clearTimeout(osdTimer);
+  if (!v.paused) osdTimer = setTimeout(function () { o.style.display = 'none'; }, show || 3500);
+  drawOsd();
+}
+function mediaPos() {
+  if (loadedSid !== sid || !firstPlay) return startAt;
+  try { if (v.currentTime > 0) lastTime = v.currentTime; } catch (e) {}
+  return startAt + lastTime;
+}
+function nowPos() { return (st.offset || 0) + mediaPos(); }
+function drawOsd() {
+  var it = st.item || {}, d = it.duration || 0, p = nowPos();
+  $('ot').innerHTML = esc(it.title || '');
+  $('obf').style.width = (d ? Math.min(100, 100 * p / d) : 0) + '%';
+  $('otime').innerHTML = fmt(p) + (d ? ' / ' + fmt(d) : '') + (subsOn && st.hasSubs ? ' · Türkçe altyazı' : '');
+}
+var startAt = 0, retryTimer = 0;
+var playlist = 'index.m3u8', lastTime = 0, retrySid = 0;
+function openPlayer(newSid, skip, segment) {
+  clearTimeout(stallTimer);
+  playlist = segment == null ? 'index.m3u8' : 'from' + segment + '_' + seq + '.m3u8';
+  clearTimeout(retryTimer);
+  startAt = skip || 0;
+  lastTime = 0;
+  clearTimeout(seekTimer); seekTarget = null;
+  view = 'player';
+  sid = newSid;
+  $('home').style.display = 'none';
+  $('player').style.display = 'block';
+  $('sub').innerHTML = '';
+  cues = [];
+  msg('Hazırlanıyor…');
+  firstPlay = false;
+  loadedSid = 0;
+  tryStart();
+}
+var subsBusy = false;
+function loadSubs() {
+  if (subsBusy) return;
+  subsBusy = true;
+  xhr('GET', '/api/subs', null, function (s, d) {
+    subsBusy = false;
+    if (d && d.sid === sid) { cues = d.cues || []; cueOff = d.offset || 0; }
+  });
+}
+function tryStart() {
+  clearTimeout(waitTimer);
+  if (view !== 'player') return;
+  if (st.sid === sid && st.error && !st.ready) { msg('Açılamadı: ' + st.error); return; }
+  if (st.sid !== sid || !st.ready) { waitTimer = setTimeout(tryStart, 700); return; }
+  if (loadedSid === sid) return;
+  loadedSid = sid;
+  loadSubs();
+  v.src = '/hls/' + sid + '/' + playlist;
+  try { v.load(); } catch (e) {}
+  try { v.play(); } catch (e) {}
+}
+v.addEventListener('playing', function () {
+  if (view !== 'player' || loadedSid !== sid) return;
+  clearTimeout(retryTimer);
+  msg('');
+  if (!firstPlay) {
+    firstPlay = true;
+    retrySid = 0;
+    osd();
+  }
+}, false);
+var stallTimer = 0;
+function lowerQuality() {
+  if (view !== 'player' || st.sid !== sid || !(st.height > 720) || lowerSid === sid || st.seeking) return false;
+  lowerSid = sid;
+  cmd('lower', { sid: sid, t: nowPos() });
+  msg('720p deneniyor…');
+  return true;
+}
+v.addEventListener('playing', function () { clearTimeout(stallTimer); }, false);
+v.addEventListener('waiting', function () {
+  if (!firstPlay) return;
+  msg('Yükleniyor…');
+  clearTimeout(stallTimer);
+  var keep = sid, pos = v.currentTime;
+  stallTimer = setTimeout(function () {
+    if (sid === keep && !v.paused && Math.abs(v.currentTime - pos) < 0.5) lowerQuality();
+  }, 4000);
+}, false);
+v.addEventListener('pause', function () { if (view === 'player') osd(); }, false);
+v.addEventListener('error', function () {
+  if (view !== 'player' || loadedSid !== sid) return;
+  clearTimeout(stallTimer);
+  if ((retrySid === sid || (st.item && st.item.live)) && lowerQuality()) return;
+  retrySid = sid;
+  msg('Video hatası (' + (v.error ? v.error.code : '?') + '), yeniden deneniyor…');
+  var keep = sid, resume = nowPos();
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(function () {
+    if (sid !== keep || view !== 'player') return;
+    if (st.item && !st.item.live) {
+      cmd('seekto', { t: resume });
+      return;
+    }
+    startAt = 0;
+    firstPlay = false;
+    loadedSid = 0;
+    tryStart();
+  }, 500);
+}, false);
+v.addEventListener('ended', function () {
+  if (st.done && !st.seeking && st.sid === sid) { cmd('stop'); showHome(); }
+}, false);
+
+function drawSub() {
+  if (view !== 'player' || !subsOn || !cues.length) { if ($('sub').innerHTML) $('sub').innerHTML = ''; return; }
+  var t = nowPos(), txt = '';
+  // ikili arama
+  var lo = 0, hi = cues.length - 1;
+  while (lo <= hi) {
+    var mid = (lo + hi) >> 1;
+    if (cues[mid][1] < t) lo = mid + 1; else hi = mid - 1;
+  }
+  if (lo < cues.length && cues[lo][0] <= t) txt = cues[lo][2];
+  var h = esc(txt);
+  if ($('sub').innerHTML !== h) $('sub').innerHTML = h;
+}
+setInterval(drawSub, 200);
+setInterval(function () { if (view === 'player' && $('osd').style.display === 'block') drawOsd(); }, 1000);
+
+function cmd(c, extra) {
+  var b = { c: c };
+  for (var k in extra) b[k] = extra[k];
+  xhr('POST', '/api/cmd', b, null);
+}
+function seekBy(d) {
+  var target = Math.max(0, (seekTarget === null ? nowPos() : seekTarget) + d);
+  if (st.item && st.item.duration) target = Math.min(target, st.item.duration - 1);
+  clearTimeout(seekTimer);
+  flash(d > 0 ? '&gt;&gt;' : '&lt;&lt;');
+  seekTarget = target;
+  seekTimer = setTimeout(function () {
+    cmd('seekto', { t: target });
+    seekTarget = null;
+  }, 220);
+}
+
+// ------------------------------------------------------------ hub ile konusma
+var lastPhase = "", polled = false, lowerSid = -1, seekTimer = 0, seekTarget = null;
+function poll() {
+  var position = view === 'player' ? mediaPos() : 0;
+  var q = '/api/poll?since=' + seq + '&screen=' + view + '&sid=' + sid + '&pos=' + position +
+    '&paused=' + (v.paused ? 1 : 0) + '&subs=' + (subsOn ? 1 : 0);
+  var waiting = polled && !!st.longPoll && !st.phase && !st.seeking;
+  if (waiting) q += '&wait=1';
+  xhr('GET', q, null, function (s, d) {
+    if (!d) { $('status').innerHTML = 'Hub bağlantısı yok'; setTimeout(poll, 2000); return; }
+    setTimeout(poll, d.state && d.state.longPoll ? (d.state.phase || d.state.seeking ? 200 : 30) : 700);
+    st = d.state || {};
+    if (view === "player" && st.sid === sid && st.ready && loadedSid !== sid) tryStart();
+    $('status').innerHTML = esc(st.phase || 'bağlı');
+    if (view === 'player' && st.phase) msg(st.phase);
+    else if (view === 'player' && firstPlay && lastPhase) msg('');
+    lastPhase = st.phase;
+    // altyazi gec hazir olduysa bir kez daha iste
+    if (view === 'player' && loadedSid === sid && st.sid === sid && st.hasSubs && !cues.length) loadSubs();
+    var first = !polled;
+    polled = true;
+    seq = d.seq;
+
+    if (!first) for (var i = 0; i < (d.cmds || []).length; i++) { try { run(d.cmds[i]); } catch (e) {} }
+  });
+}
+function run(c) {
+  if (c.c === 'load') openPlayer(c.sid, c.skip, c.segment);
+  else if (c.c === 'seekFailed') { msg('Atlama başarısız'); setTimeout(function () { msg(''); }, 2000); }
+  else if (c.c === 'seek' && view === 'player') { if (c.sid === sid) openPlayer(sid, c.skip, c.segment); }
+  else if (c.c === 'pause') v.pause();
+  else if (c.c === 'resume') { try { v.play(); } catch (e) {} osd(); }
+  else if (c.c === 'toggle') togglePause();
+  else if (c.c === 'subs') { subsOn = !subsOn; osd(); }
+  else if (c.c === 'stop' || c.c === 'home') showHome();
+}
+function togglePause() {
+  if (v.paused) { try { v.play(); } catch (e) {} flash('▶'); } else { v.pause(); flash('II'); }
+  osd();
+}
+function exitApp() {
+  if (window.NetCastBack) window.NetCastBack();
+  else if (window.NetCastExit) window.NetCastExit();
+  else history.back();
+}
+
+document.addEventListener('keydown', function (e) {
+  var k = e.keyCode;
+  if (view === 'home') {
+    if (k === KEY.UP && sel > 0) { sel--; drawList(); }
+    else if (k === KEY.DOWN && sel < items.length - 1) { sel++; drawList(); }
+    else if (k === KEY.OK && items[sel]) { xhr('POST', '/api/play', { url: items[sel].url }, function (s, d) { if (s !== 200) $('status').innerHTML = (d && d.err) || 'hata'; }); }
+    else if (k === KEY.BACK || k === KEY.BACK2) { e.preventDefault(); exitApp(); }
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (k === KEY.OK || k === KEY.PLAY || k === KEY.PAUSE) togglePause();
+  else if (k === KEY.LEFT || k === KEY.RW) seekBy(-10);
+  else if (k === KEY.RIGHT || k === KEY.FF) seekBy(10);
+  else if (k === KEY.UP) seekBy(60);
+  else if (k === KEY.DOWN) seekBy(-60);
+  else if (k === KEY.GREEN || k === KEY.YELLOW) { subsOn = !subsOn; osd(); }
+  else if (k === KEY.BACK || k === KEY.BACK2 || k === KEY.STOP) { cmd('stop'); showHome(); }
+  else return;
+  e.preventDefault();
+}, false);
+
+$('addr').innerHTML = esc(location.host);
+loadHistory();
+poll();
+</script>
+</body>
+</html>

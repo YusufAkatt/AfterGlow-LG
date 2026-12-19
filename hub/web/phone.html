@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AfterGlow LG">
+<meta name="theme-color" content="#14101f">
+<title>AfterGlow LG</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#14101f;color:#fff;font:16px -apple-system,system-ui,Roboto,Segoe UI,Arial,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px 40px}
+h1{font-size:24px;margin:4px 0 2px;color:#ffb35c}
+.st{font-size:13px;color:#9a92b5;margin-bottom:14px}
+.st b{color:#7ee08a}.st b.off{color:#ff7a7a}
+.box{background:#221b33;border-radius:14px;padding:14px;margin-bottom:14px}
+input{width:100%;padding:13px;border-radius:10px;border:0;font-size:16px;background:#fff;color:#000}
+button{border:0;border-radius:10px;padding:13px 10px;font-size:16px;font-weight:600;background:#3d3359;color:#fff}
+button.main{background:#ffb35c;color:#14101f;width:100%;margin-top:10px}
+.row{display:flex;gap:8px;margin-top:10px}.row button{flex:1}
+.now{display:flex;gap:12px;align-items:center}
+.now img{width:96px;height:54px;border-radius:6px;object-fit:cover;background:#000}
+.now .t{font-weight:600;font-size:15px;line-height:1.25}
+.now .m{font-size:13px;color:#a79fc0;margin-top:3px}
+.res{display:flex;gap:10px;padding:8px 0;border-top:1px solid #2f2745}
+.res:first-child{border-top:0}
+.res img{width:120px;height:68px;border-radius:6px;object-fit:cover;flex:none;background:#000}
+.res .t{font-size:14px;font-weight:600;line-height:1.25}.res .m{font-size:12px;color:#a79fc0;margin-top:3px}
+#toast{position:fixed;left:16px;right:16px;bottom:24px;background:#000;color:#fff;padding:12px;border-radius:10px;text-align:center;display:none}
+details{font-size:14px;color:#c9c2df}details summary{cursor:pointer;font-weight:600;color:#fff}
+code{background:#14101f;padding:2px 5px;border-radius:4px;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>AfterGlow · LG TV</h1>
+<div class="st" id="st">bağlanıyor…</div>
+
+<div class="box">
+  <input id="url" placeholder="YouTube linkini yapıştır ya da ara" autocomplete="off" enterkeyhint="go">
+  <div class="row"><button class="main" id="go" style="margin-top:0">TV'de aç</button><button id="find">Ara</button></div>
+</div>
+
+<div class="box" id="nowbox" style="display:none">
+  <div class="now"><img id="nimg"><div><div class="t" id="nt"></div><div class="m" id="nm"></div></div></div>
+  <div class="row"><button data-c="seek" data-d="-60">−1 dk</button><button data-c="seek" data-d="-10">−10</button><button data-c="toggle" id="pp">⏯</button><button data-c="seek" data-d="10">+10</button><button data-c="seek" data-d="60">+1 dk</button></div>
+  <div class="row"><button data-c="subs">Altyazı</button><button data-c="stop">Durdur</button></div>
+</div>
+
+<div class="box" id="resbox" style="display:none"><div id="res"></div></div>
+
+<div class="box"><div style="font-weight:600;margin-bottom:6px">Son izlenenler</div><div id="hist"></div></div>
+
+<div class="box"><details id="ios"><summary>Tek tuşla "TV'de aç" kısayolu (iPhone)</summary>
+<p>Kestirmeler uygulaması → + → <b>İçeriği Al (Get Contents of URL)</b> ekle:</p>
+<p>URL: <code id="api"></code><br>Yöntem: <b>POST</b> · İstek gövdesi: <b>JSON</b> · alan <code>url</code> = <b>Kestirme Girdisi</b></p>
+<p>Kestirme ayarlarında <b>Paylaşma Sayfasında Göster</b>'i aç, adını "TV'de aç" koy. Artık YouTube'da Paylaş → TV'de aç.</p>
+</details></div>
+
+<div class="box"><details id="android"><summary>Tek tuşla "TV'de aç" (Android)</summary>
+<p><b>En kolayı:</b> YouTube'da Paylaş → <b>Bağlantıyı kopyala</b>, sonra bu sayfada kutuya uzun bas → Yapıştır → TV'de aç.</p>
+<p><b>Paylaş menüsünden doğrudan:</b> Play Store'dan ücretsiz <b>HTTP Shortcuts</b> uygulamasını (Waboodoo) kur.</p>
+<p>1. Değişkenler → + → <b>Statik değişken</b>, adı <code>link</code>, ayarlarında <b>paylaşılan metni al</b> açık.<br>
+2. Yeni kısayol → Normal. Yöntem <b>GET</b>, URL: <code id="api2"></code> sonuna <code>{link}</code> değişkenini ekle.<br>
+3. Kısayol ayarlarında <b>Paylaş menüsünde göster</b>'i aç, adını "TV'de aç" koy.</p>
+<p>Artık YouTube'da Paylaş → TV'de aç.</p>
+<p><b>Ana ekrana ekle:</b> Chrome menüsü (⋮) → Ana ekrana ekle. Kumanda tek dokunuşla açılır.</p>
+<p>Bağlantı adresle de gönderilebilir: <code id="api3"></code></p>
+</details></div>
+
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+const esc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+function toast(t) { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e.t); e.t = setTimeout(() => e.style.display = 'none', 2500); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.err || ('HTTP ' + r.status));
+  return d;
+}
+async function play(url) {
+  clearTimeout(seekTimer); seekSum = 0;
+  toast('TV\'ye gönderiliyor…');
+  try { const d = await api('/api/play', { url }); toast('Açılıyor: ' + d.title); refresh(); }
+  catch (e) { toast('Hata: ' + e.message); }
+}
+$('go').onclick = () => {
+  const v = $('url').value.trim();
+  if (/^https?:\/\//.test(v) || /youtu\.?be/.test(v)) play(/^https?:/.test(v) ? v : 'https://' + v);
+  else if (v) search(v);
+};
+$('find').onclick = () => { const v = $('url').value.trim(); if (v) search(v); };
+$('url').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').onclick(); });
+async function search(q) {
+  $('resbox').style.display = 'block'; $('res').innerHTML = 'Aranıyor…';
+  try {
+    const list = await api('/api/search?q=' + encodeURIComponent(q));
+    $('res').innerHTML = list.map((x, i) => `<div class="res" data-i="${i}"><img src="${esc(x.thumb)}"><div><div class="t">${esc(x.title)}</div><div class="m">${esc(x.channel)} · ${fmt(x.duration)}</div></div></div>`).join('') || 'Sonuç yok';
+    $('res').querySelectorAll('.res').forEach(el => el.onclick = () => play(list[el.dataset.i].url));
+  } catch (e) { $('res').textContent = 'Hata: ' + e.message; }
+}
+let seekSum = 0, seekTimer = null;
+async function flushSeek() {
+  const d = seekSum;
+  seekSum = 0;
+  if (d) try { await api('/api/cmd', { c: 'seek', d }); } catch (e) { toast(e.message); }
+}
+document.querySelectorAll('[data-c]').forEach(b => b.onclick = async () => {
+  if (b.dataset.c === 'seek') {
+    seekSum += Number(b.dataset.d);
+    clearTimeout(seekTimer);
+    toast((seekSum > 0 ? '+' : '') + seekSum + ' sn');
+    seekTimer = setTimeout(flushSeek, 180);
+    return;
+  }
+  if (b.dataset.c === 'stop') { clearTimeout(seekTimer); seekSum = 0; }
+  try { await api('/api/cmd', { c: b.dataset.c, d: Number(b.dataset.d || 0) }); } catch (e) { toast(e.message); }
+  setTimeout(refresh, 400);
+});
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    const s = await api('/api/state');
+    $('st').innerHTML = (s.mobile ? 'Telefon hub’ı' : 'PC') + ' bağlı · TV ' + (s.tvOnline ? '<b>açık</b>' : '<b class="off">kapalı</b>');
+    const it = s.item || {};
+    if (it.url && s.tv.screen === 'player') {
+      $('nowbox').style.display = 'block';
+      $('nimg').src = it.thumb || ''; $('nt').textContent = it.title;
+      const pos = (s.offset || 0) + (s.tv.pos || 0);
+      $('nm').textContent = (s.error ? 'Hata: ' + s.error : fmt(pos) + (it.duration ? ' / ' + fmt(it.duration) : '')) + (s.hasSubs ? (s.tv.subs ? ' · altyazı açık' : ' · altyazı kapalı') : ' · altyazı yok');
+      const ahead = Math.max(0, Math.floor((s.buffered || 0) - (s.tv.pos || 0)));
+      if (s.height) $('nm').textContent += ' · ' + s.height + 'p';
+      if (s.seeking) $('nm').textContent += ' · atlanıyor…';
+      else if (s.buffered && !it.live) $('nm').textContent += ' · ' + fmt(ahead) + ' hazır';
+      $('pp').textContent = s.tv.paused ? '▶' : '❚❚';
+    } else $('nowbox').style.display = 'none';
+  } catch (e) { $('st').innerHTML = '<b class="off">Hub bağlantısı yok</b>'; }
+}
+async function hist() {
+  if (document.hidden) return;
+  try {
+    const h = await api('/api/history');
+    $('hist').innerHTML = h.slice(0, 15).map((x, i) => `<div class="res" data-i="${i}"><img src="${esc(x.thumb)}"><div><div class="t">${esc(x.title)}</div><div class="m">${x.pos > 30 ? 'Kaldığın yer ' + fmt(x.pos) + ' · ' : ''}${fmt(x.duration)}</div></div></div>`).join('') || '<div class="m">Boş</div>';
+    $('hist').querySelectorAll('.res').forEach(el => el.onclick = () => play(h[el.dataset.i].url));
+  } catch (e) {}
+}
+$('api').textContent = location.origin + '/api/play';
+$('api2').textContent = location.origin + '/open?url=';
+$('api3').textContent = location.origin + '/open?url=<link>';
+// cihaza uyan yardimi ac
+(function () {
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) $('android').open = true;
+  else if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) $('ios').open = true;
+})();
+// /?url=... ya da /?text=... ile gelen link (Android paylasim/otomasyon) dogrudan TV'de acilir
+(function () {
+  const q = new URLSearchParams(location.search), raw = q.get('url') || q.get('text') || '';
+  const m = raw.match(/https?:\/\/\S+/);
+  if (m) { history.replaceState(null, '', location.pathname); play(m[0]); }
+})();
+refresh(); hist();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); hist(); } });
+setInterval(refresh, 2000); setInterval(hist, 15000);
+</script>
+</body>
+</html>
